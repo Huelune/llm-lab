@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import socket
 import sqlite3
 import sys
@@ -16,7 +17,7 @@ from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -36,8 +37,11 @@ from llm_lab.connections import (
     ENV_READ_ONLY,
     ConnectionStore,
     check_connection,
+    connection_from_env_text,
     connection_from_form,
     connection_from_settings,
+    connection_to_env_text,
+    decode_env_file,
 )
 from llm_lab.csource import callers_for, enclosing_function, scan_project, used_definitions
 from llm_lab.export import export_workbook
@@ -73,6 +77,8 @@ LISTED_JOBS = 100  # 작업 목록 화면에 보여줄 작업 수
 
 
 TITLE_MAX = 80
+MAX_SETTINGS_FILE = 64 * 1024  # 연결 설정 파일은 몇 줄이다. 엉뚱한 큰 파일은 읽지 않는다
+IMPORTED_NAME = "가져온 연결"  # 파일 이름으로 이름을 못 정할 때 (.env처럼 점으로 시작)
 
 
 def _default_title(excel_name: str, kind_title: str) -> str:
@@ -614,6 +620,39 @@ def _add_settings_routes(
             check_connection, target, base_settings or Settings("", "", "")
         )
         return PlainTextResponse(f"연결 확인: {result}")
+
+    @app.post("/settings/import")
+    async def settings_import(
+        file: Annotated[UploadFile, File()], name: Annotated[str, Form()] = ""
+    ) -> Response:
+        """.env 형식 설정 파일로 연결을 추가한다. 이름을 비우면 파일 이름을 쓴다."""
+        data = await file.read(MAX_SETTINGS_FILE + 1)
+        stem = Path(file.filename or "").stem
+        name = name.strip() or ("" if stem.startswith(".") else stem) or IMPORTED_NAME
+        try:
+            if len(data) > MAX_SETTINGS_FILE:
+                raise ConfigError("설정 파일이 너무 큽니다. 연결 설정 파일이 맞는지 확인하세요.")
+            connections.save(connection_from_env_text(decode_env_file(data), name))
+        except ConfigError as exc:
+            return HTMLResponse(settings_html(error=str(exc)))
+        checks.pop(name, None)
+        return back()
+
+    @app.post("/settings/export")
+    def settings_export(name: Annotated[str, Form()] = "") -> Response:
+        """연결 하나를 .env 형식 파일로 내려준다 (키 포함, 다른 PC에서 가져오기용)."""
+        target = connections.get(name)
+        if target is None:
+            return HTMLResponse(settings_html(error="없는 연결입니다"))
+        # Windows 파일 이름에 못 쓰는 글자는 _로. 한글 이름은 filename*로 보낸다
+        safe = re.sub(r'[\\/:*?"<>|]', "_", target.name).strip(" .") or "connection"
+        return PlainTextResponse(
+            connection_to_env_text(target),
+            headers={
+                "Content-Disposition": 'attachment; filename="connection.env"; '
+                f"filename*=UTF-8''{quote(safe + '.env')}"
+            },
+        )
 
     @app.post("/settings/delete")
     def settings_delete(name: Annotated[str, Form()] = "") -> Response:

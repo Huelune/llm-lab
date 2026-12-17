@@ -1400,6 +1400,9 @@ def _connection_fields(connection: Connection) -> dict[str, str]:
     }
 
 
+EXPORT_CONFIRM = "API 키가 든 설정 파일을 내려받습니다. 회사 안에서만 주고받으세요."
+
+
 def _connection_row(connection: Connection, is_current: bool, check: str) -> str:
     """연결 한 줄: 이름, 현재 연결 배지, 접속 방식 · 모델 · 주소, 버튼들."""
     name = escape(connection.name)
@@ -1410,7 +1413,12 @@ def _connection_row(connection: Connection, is_current: bool, check: str) -> str
     buttons = [
         '<form method="post" action="/settings/check">'
         f'<input type="hidden" name="name" value="{name}">'
-        '<button class="btn plain" type="submit">연결 확인</button></form>'
+        '<button class="btn plain" type="submit">연결 확인</button></form>',
+        # 키가 든 파일을 내려받으므로 한 번 묻는다
+        '<form method="post" action="/settings/export" '
+        f"onsubmit=\"return confirm('{EXPORT_CONFIRM}')\">"
+        f'<input type="hidden" name="name" value="{name}">'
+        '<button class="btn plain" type="submit">내보내기</button></form>',
     ]
     if not is_current:
         buttons.append(
@@ -1527,6 +1535,21 @@ document.getElementById('try').addEventListener('click', async (event) => {
 """
 
 
+# 다른 PC에서 "내보내기"로 받았거나 담당자가 준 연결 설정 파일로 연결을 추가한다
+IMPORT_FORM = (
+    '<form id="import" class="card" method="post" action="/settings/import" '
+    'enctype="multipart/form-data">'
+    '<h2 style="margin-top:4px">파일에서 가져오기</h2>'
+    '<p class="sub">"내보내기"로 받은 파일이나 담당자가 준 연결 설정 파일을 넣으면 '
+    "연결이 추가됩니다. "
+    "파일에는 API 키가 들어 있으니 회사 안에서만 주고받습니다.</p>"
+    '<div class="fields"><label>설정 파일<input type="file" name="file" required></label>'
+    '<label>연결 이름<input type="text" name="name" placeholder="비워 두면 파일 이름" '
+    'maxlength="40" autocomplete="off"></label></div>'
+    '<div class="actions"><button class="btn primary" type="submit">가져오기</button></div></form>'
+)
+
+
 def settings_page(
     connections: list[Connection],
     current: str | None,
@@ -1563,8 +1586,13 @@ def settings_page(
         '<div class="pagehead"><div><h1>LLM 연결</h1>'
         '<p class="sub">분석을 시작할 때 현재 연결로 LLM에 묻습니다. 작업은 시작할 때의 연결을 '
         "기억합니다. 키와 프로젝트 ID는 화면에 보이지 않습니다.</p></div>"
-        '<div class="actions"><a class="btn primary" href="/settings#form">연결 추가</a></div>'
-        "</div>" + top + rows + _connection_form(values, editing, error if form is not None else "")
+        '<div class="actions"><a class="btn plain" href="/settings#import">파일에서 가져오기</a>'
+        '<a class="btn primary" href="/settings#form">연결 추가</a></div>'
+        "</div>"
+        + top
+        + rows
+        + IMPORT_FORM
+        + _connection_form(values, editing, error if form is not None else "")
     )
     return page("LLM 연결", body, connection=connection)
 

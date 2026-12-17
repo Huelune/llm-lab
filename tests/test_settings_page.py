@@ -265,3 +265,88 @@ def test_try_reuses_the_saved_key_when_editing_and_reports_form_errors(tmp_path,
     assert edited.text == "연결 확인: 성공" and seen[0].api_key == "secret-key-123"
     assert broken.status_code == 200 and broken.text.startswith("연결 확인 못 함: ")
     assert "secret" not in broken.text and len(seen) == 1
+
+
+TRICKY_KEY = 'secret "key" \\ # with spaces'
+
+
+def test_export_then_import_keeps_every_value(tmp_path):
+    client, connections = service(tmp_path)
+    client.post(
+        "/settings/save",
+        data={**FORM, "api_key": TRICKY_KEY, "timeout": "90", "enable_thinking": "false"},
+    )
+
+    exported = client.post("/settings/export", data={"name": "게이트웨이 B"})
+    disposition = exported.headers["content-disposition"]
+    imported = client.post(
+        "/settings/import",
+        data={"name": "복사본"},
+        files={"file": ("x.env", exported.content, "text/plain")},
+        follow_redirects=False,
+    )
+
+    assert exported.status_code == 200 and "attachment" in disposition
+    assert "filename*=UTF-8''" in disposition and ".env" in disposition
+    assert imported.status_code == 303
+    original, copy = connections.get("게이트웨이 B"), connections.get("복사본")
+    assert copy is not None and copy.api_key == TRICKY_KEY
+    assert {**vars(copy), "name": ""} == {**vars(original), "name": ""}
+
+
+def test_import_names_the_connection_after_the_file_and_reads_cp949(tmp_path):
+    client, connections = service(tmp_path)
+    text = "# 회사 게이트웨이\nLLM_BASE_URL=https://gw.test/v1\nLLM_MODEL=m1\nLLM_API_KEY=k1\n"
+
+    client.post(
+        "/settings/import",
+        data={"name": ""},
+        files={"file": ("사내 게이트웨이.env", text.encode("cp949"), "text/plain")},
+    )
+    client.post(
+        "/settings/import",
+        data={"name": ""},
+        files={"file": (".env", text.encode("utf-8-sig"), "text/plain")},
+    )
+
+    saved = connections.get("사내 게이트웨이")
+    assert saved is not None and saved.base_url == "https://gw.test/v1" and saved.api_key == "k1"
+    assert connections.get("가져온 연결") is not None
+
+
+def test_import_shows_why_a_file_is_refused_and_saves_nothing(tmp_path):
+    client, connections = service(tmp_path)
+    client.post("/settings/save", data=FORM)
+
+    missing = client.post(
+        "/settings/import",
+        data={"name": "새 연결"},
+        files={"file": ("a.env", b"LLM_BASE_URL=https://gw.test/v1\n", "text/plain")},
+    )
+    taken = client.post(
+        "/settings/import",
+        data={"name": "게이트웨이 B"},
+        files={"file": ("a.env", b"LLM_BASE_URL=https://x.test/v1\nLLM_MODEL=m\n", "text/plain")},
+    )
+    empty = client.post(
+        "/settings/import", data={"name": "빈 파일"}, files={"file": ("a.env", b"")}
+    )
+
+    assert "LLM_MODEL" in missing.text and connections.get("새 연결") is None
+    assert "같은 이름의 연결이 있습니다" in taken.text
+    assert connections.get("게이트웨이 B").base_url == "https://llm.test/v1"
+    assert "LLM_BASE_URL" in empty.text and connections.get("빈 파일") is None
+
+
+def test_default_connection_exports_and_the_page_offers_both_actions(tmp_path):
+    client, _ = service(tmp_path)
+
+    html = client.get("/settings").text
+    exported = client.post("/settings/export", data={"name": ENV_NAME})
+    unknown = client.post("/settings/export", data={"name": "없음"})
+
+    assert 'action="/settings/import"' in html and 'enctype="multipart/form-data"' in html
+    assert 'action="/settings/export"' in html and "secret" not in html
+    assert "LLM_BASE_URL=" in exported.text and "secret-env" in exported.text
+    assert "LLM_WORKERS" not in exported.text
+    assert unknown.status_code == 200 and "없는 연결입니다" in unknown.text

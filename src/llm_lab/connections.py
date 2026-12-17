@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import threading
@@ -11,6 +12,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 import openai
+from dotenv import dotenv_values
 
 from llm_lab.client import get_client
 from llm_lab.config import (
@@ -133,6 +135,72 @@ def connection_from_form(form: Mapping[str, str], keep: Connection | None = None
             "LLM_API_VERSION": form.get("api_version", ""),
         }
     )
+    return connection_from_settings(name, settings, read_only=False)
+
+
+# 연결 하나를 이루는 .env 키.
+# 서버 설정(LLM_WORKERS·LLM_FOLLOW_UPS)은 PC마다 정하므로 주고받지 않는다
+_CONNECTION_KEYS = (
+    "LLM_CLIENT",
+    "LLM_BASE_URL",
+    "LLM_API_KEY",
+    "LLM_PROJECT_ID",
+    "LLM_PROJECT_HEADER",
+    "LLM_API_VERSION",
+    "LLM_MODEL",
+    "LLM_TIMEOUT",
+    "LLM_VERIFY_SSL",
+    "LLM_ENABLE_THINKING",
+)
+_EXPORT_HEADER = (
+    "# LLM Test Advisor 연결 설정. API 키가 들어 있으니 회사 안에서만 주고받습니다.\n"
+    "# 설정 화면의 '파일에서 가져오기'로 넣습니다.\n"
+)
+
+
+def connection_to_env_text(connection: Connection) -> str:
+    """연결 하나를 .env 형식 글로 쓴다. 값을 큰따옴표로 감싸 공백·#·따옴표도 그대로 돌아온다."""
+    thinking = connection.enable_thinking
+    values = (
+        connection.client_kind,
+        connection.base_url,
+        connection.api_key,
+        connection.project_id,
+        connection.project_header,
+        connection.api_version,
+        connection.model,
+        str(connection.timeout),
+        str(connection.verify_ssl).lower(),
+        "" if thinking is None else str(thinking).lower(),
+    )
+    pairs = zip(_CONNECTION_KEYS, values, strict=True)
+    lines = (f"{key}={_quoted(value)}" for key, value in pairs)
+    return _EXPORT_HEADER + "\n".join(lines) + "\n"
+
+
+def _quoted(value: str) -> str:
+    """dotenv 큰따옴표 값. 그 안에서는 \\ 뒤 글자가 풀리므로 \\와 \"를 먼저 막는다."""
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def decode_env_file(data: bytes) -> str:
+    """메모장 등에서 저장한 설정 파일을 글로. UTF-8(BOM 포함)을 먼저, 안 되면 CP949로 읽는다."""
+    for encoding in ("utf-8-sig", "cp949"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ConfigError("설정 파일을 읽지 못했습니다. 글자로 된 설정 파일인지 확인하세요.")
+
+
+def connection_from_env_text(text: str, name: str) -> Connection:
+    """.env 형식 글에서 연결 하나를 만든다. 검사 규칙은 .env를 읽을 때와 같다."""
+    name = name.strip()
+    if not name:
+        raise ConfigError("연결 이름을 적으세요")
+    values = dotenv_values(stream=io.StringIO(text))
+    settings = settings_from_env({key: values.get(key) for key in _CONNECTION_KEYS})
     return connection_from_settings(name, settings, read_only=False)
 
 
