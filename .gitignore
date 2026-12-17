@@ -23,3 +23,8 @@ probe-result*.txt
 *.xlsm
 *.xls
 private/
+
+# start-advisor.bat이 처음 실행 때 받아 두는 uv
+/uv.exe
+/uvx.exe
+/uvw.exe
