@@ -1,0 +1,2 @@
+# 더블클릭 실행 파일은 cmd가 CRLF로 읽어야 goto·레이블이 깨지지 않는다
+*.bat text eol=crlf

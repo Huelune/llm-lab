@@ -6,6 +6,8 @@
 
 ## 준비
 
+코딩을 몰라도 쓸 수 있게 더블클릭으로 켜는 방법과 화면 사용법을 [사용법](docs/user-guide.md)에 모아 두었습니다. 프로그램 폴더의 `start-advisor.bat`을 더블클릭하면 `uv run llm-fix-server`와 같습니다.
+
 자주 쓰는 명령은 [명령 모음](docs/commands.md)에 모아 두었습니다.
 
 회사 PC에서 처음 설정할 때는 [초기 시작 구성](docs/company-checklist.md)을 따릅니다. 코드 받기부터 `.env` 작성, 되는지 점검, 모델 고르기까지 순서대로 적혀 있습니다. 아래는 그 요약입니다.
