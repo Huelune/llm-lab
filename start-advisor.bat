@@ -2,28 +2,49 @@
 chcp 65001 >nul
 rem Double-click launcher for llm-fix-server; on first run it fetches uv into this folder. Guide: docs\user-guide.md
 rem Comments stay ASCII: cmd misreads multibyte text in rem lines of a UTF-8 batch file.
-title LLM Test Advisor
 cd /d "%~dp0"
 
 rem Use the Windows certificate store so a company proxy that re-signs TLS still works (uv 0.11+).
 if not defined UV_SYSTEM_CERTS set "UV_SYSTEM_CERTS=true"
 
+rem Show progress live but drop lines with profile paths, which hold the account name.
+rem findstr cannot match a Korean account name, so filter on the Users path; a pipe hides the exit code, so failure leaves a flag file.
+rem Unbuffered UTF-8 output so lines appear at once through the pipe and Korean is readable in the window.
+set "PYTHONUNBUFFERED=1"
+set "PYTHONIOENCODING=utf-8"
+set "HIDE=findstr /v /i /l /c:"\Users" /c:"/Users" /c:"%USERNAME%""
+set "FAIL=%TEMP%\llm-advisor-failed.flag"
+if "%~1"=="--server-window" goto server_window
+
+rem This window sets things up; the server then runs in a window of its own.
+title LLM Test Advisor - 준비
 call :find_uv
 if not defined UV call :install_uv
 if not defined UV goto no_uv
 
-rem Show progress live but drop lines with profile paths, which hold the account name.
-rem findstr cannot match a Korean account name, so filter on the Users path; a pipe hides the exit code, so failure leaves a flag file.
-rem Unbuffered UTF-8 output so lines appear at once through the pipe and Korean is readable in this window.
-set "PYTHONUNBUFFERED=1"
-set "PYTHONIOENCODING=utf-8"
-set "FAIL=%TEMP%\llm-advisor-failed.flag"
 if exist "%FAIL%" del "%FAIL%"
 echo.
-echo  준비하고 서버를 켭니다. 처음 한 번은 Python과 필요한 부품을 받느라 몇 분 걸립니다.
-echo  브라우저가 저절로 열리면 준비된 것입니다. 다 쓰면 이 창을 닫으면 꺼집니다.
+echo  필요한 것을 준비합니다. 처음 한 번은 Python과 필요한 부품을 받느라 몇 분 걸립니다.
 echo.
-("%UV%" run llm-fix-server %* || type nul > "%FAIL%") 2>&1 | findstr /v /i /l /c:"\Users" /c:"/Users" /c:"%USERNAME%"
+("%UV%" sync || type nul > "%FAIL%") 2>&1 | %HIDE%
+if exist "%FAIL%" goto failed
+
+rem The new window inherits UV and the arguments through the environment.
+set "ADVISOR_ARGS=%*"
+start "LLM Test Advisor - 서버 로그" cmd /c ""%~f0" --server-window"
+echo.
+echo  준비가 끝났습니다. 서버는 새로 뜬 "서버 로그" 창에서 돌고, 브라우저가 저절로 열립니다.
+echo  다 쓰면 서버 로그 창을 닫으면 꺼집니다. 이 창은 잠시 뒤 저절로 닫힙니다.
+timeout /t 5 >nul
+exit /b 0
+
+:server_window
+title LLM Test Advisor - 서버 로그
+if exist "%FAIL%" del "%FAIL%"
+echo.
+echo  서버 로그입니다. 이 창을 닫으면 서버가 꺼집니다.
+echo.
+("%UV%" run --no-sync llm-fix-server %ADVISOR_ARGS% || type nul > "%FAIL%") 2>&1 | %HIDE%
 if exist "%FAIL%" goto failed
 exit /b 0
 
