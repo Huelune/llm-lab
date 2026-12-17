@@ -6,7 +6,7 @@
 
 ## 준비
 
-코딩을 몰라도 쓸 수 있게 더블클릭으로 켜는 방법과 화면 사용법을 [사용법](docs/user-guide.md)에 모아 두었습니다. 프로그램 폴더의 `start-advisor.bat`을 더블클릭하면 `uv run llm-fix-server`와 같고, uv가 없으면 먼저 받아 그 폴더에 넣습니다.
+설치, 연결 등록, 분석 절차, 결과 해석, 보안 수칙은 [사용자 설명서](docs/user-guide.md)에 있습니다. 설치 폴더의 `start-advisor.bat`을 실행하면 `uv run llm-fix-server`와 같고, uv가 없으면 먼저 받아 그 폴더에 넣습니다.
 
 자주 쓰는 명령은 [명령 모음](docs/commands.md)에 모아 두었습니다.
 
