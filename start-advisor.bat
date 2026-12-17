@@ -12,11 +12,17 @@ call :find_uv
 if not defined UV call :install_uv
 if not defined UV goto no_uv
 
+rem 긴 출력(경로·계정이 들어 있음)은 기록 파일로만 보내고, 화면에는 종류와 할 일만 찍는다
+set "LOG=%TEMP%\llm-advisor-start.log"
+rem 켜진 서버가 기록 파일을 붙잡고 있으면 쓸 수 없다
+rem shortcut: 설정이 다른 두 번째 서버(--profile)도 여기서 막힌다. 그럴 때는 uv run llm-fix-server로 켠다
+type nul > "%LOG%" 2>nul || goto already_running
 echo.
-echo  서버를 켭니다. 처음 한 번은 Python과 필요한 부품을 내려받느라 몇 분 걸릴 수 있습니다.
-echo  준비되면 브라우저가 저절로 열립니다. 다 쓰면 이 창을 닫으면 꺼집니다.
+echo  준비하고 서버를 켭니다. 처음 한 번은 Python과 필요한 부품을 받느라 몇 분 걸립니다.
+echo  브라우저가 저절로 열리면 준비된 것입니다. 다 쓰면 이 창을 닫으면 꺼집니다.
+echo  자세한 기록: %%TEMP%%\llm-advisor-start.log
 echo.
-"%UV%" run llm-fix-server %*
+"%UV%" run llm-fix-server %* > "%LOG%" 2>&1
 if errorlevel 1 goto failed
 exit /b 0
 
@@ -54,10 +60,36 @@ exit /b 1
 
 :failed
 echo.
-echo  서버가 켜지지 않았습니다. 위에 나온 메시지를 보고 아래에서 맞는 것을 고르세요.
-echo  - 10048 이 보이면 서버가 이미 켜져 있습니다. 브라우저에서 http://127.0.0.1:8000/ 을 여세요.
-echo  - 내려받기 오류면 인터넷이나 사내망 설정 문제입니다. 담당 개발자에게 알리세요.
-echo  - 그 밖의 오류는 docs\user-guide.md 의 "문제가 생기면"을 보세요.
+echo  서버가 켜지지 않았습니다.
+findstr /c:"10048" "%LOG%" >nul && goto already_reason
+findstr /i /c:"link.exe" /c:"maturin" /c:"Failed to build" "%LOG%" >nul && (
+  echo  - 이유: 부품을 직접 만들어야 하는데 이 PC에 그 도구가 없습니다.
+  echo  - 할 일: 최신 프로그램 폴더를 받아 다시 실행하세요. 그래도 같으면 담당 개발자에게 알리세요.
+  goto failed_end
+)
+findstr /i /c:"error sending request" /c:"dns" /c:"timed out" /c:"certificate" /c:"connect" "%LOG%" >nul && (
+  echo  - 이유: 내려받기가 안 됩니다. 인터넷이나 사내망 설정 문제입니다.
+  echo  - 할 일: 연결을 확인하고 다시 실행하세요. 그래도 같으면 담당 개발자에게 알리세요.
+  goto failed_end
+)
+findstr /b /c:"DB " "%LOG%" >nul && (
+  echo  - 이유: 저장된 작업 기록을 열 수 없습니다.
+  echo  - 할 일: 담당 개발자에게 알리세요. 작업 기록을 정리해야 할 수 있습니다.
+  goto failed_end
+)
+echo  - 이유: 그 밖의 오류입니다.
+echo  - 할 일: docs\user-guide.md 의 "문제가 생기면"을 보거나 담당 개발자에게 알리세요.
+:failed_end
+echo  자세한 기록은 %%TEMP%%\llm-advisor-start.log 에 있습니다. 회사 밖으로 보내지 마세요.
+echo.
+pause
+exit /b 1
+:already_running
+echo.
+echo  서버가 켜지지 않았습니다.
+:already_reason
+echo  - 이유: 서버가 이미 켜져 있습니다.
+echo  - 할 일: 다른 검은 창을 찾거나 브라우저에서 http://127.0.0.1:8000/ 을 여세요.
 echo.
 pause
 exit /b 1
